@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Base Medan Menfess Bot</title>
+    <!-- CDN Libraries -->
+    <script src="https://www.google.com/recaptcha/enterprise.js?render=YOUR_RECAPTCHA_SITE_KEY"></script> <!-- Ganti YOUR_RECAPTCHA_SITE_KEY -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs"></script>
+    <script src="https://cdn.jsdelivr.net/npm/face-api.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@4/dist/tesseract.min.js"></script>
+    <style>
+        /* CSS sama seperti HTML asli-mu, tambah ini untuk modal & toggle */
+        .modal { display: none; position: fixed; z-index: 1000; left: 0; top: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); }
+        .modal-content { background: #222; margin: 15% auto; padding: 20px; border-radius: 12px; width: 80%; max-width: 400px; text-align: center; }
+        .toggle { display: flex; align-items: center; gap: 10px; margin: 10px 0; }
+        .toggle input { width: 20px; height: 20px; }
+        .loading { opacity: 0.5; pointer-events: none; }
+        #tweet-link { color: #1da1f2; text-decoration: none; font-weight: bold; display: none; margin-top: 10px; }
+    </style>
+</head>
+<body>
+
+    <!-- Header sama seperti asli -->
+    <header>
+        <img src="img/bm.png" alt="Base Medan Logo" class="logo">
+    </header>
+
+    <main>
+        <!-- Login Modal -->
+        <div id="login-modal" class="modal">
+            <div class="modal-content">
+                <h2>Login dengan X</h2>
+                <p>Login untuk akses kirim menfess (kuota 15/bulan).</p>
+                <a id="login-btn" href="#" style="background: #1da1f2; color: white; padding: 10px 20px; text-decoration: none; border-radius: 8px;">Login X</a>
+                <p id="login-status"></p>
+            </div>
+        </div>
+
+        <form id="menfess-form" class="loading" style="display: none;">
+            <!-- Toggle Privasi -->
+            <div class="toggle">
+                <input type="checkbox" id="privacy-toggle">
+                <label for="privacy-toggle">Privasikan Identitas (blur wajah, nomor, alamat)</label>
+            </div>
+
+            <textarea placeholder="Tulis menfess kamu di sini..." maxlength="280" required></textarea>
+
+            <!-- Upload & Preview sama seperti asli -->
+            <div class="upload-area">
+                <label for="images" class="upload-label">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+                        <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/>
+                        <path d="M0 0h24v24H0z" fill="none"/>
+                    </svg>
+                    <span id="upload-text">Tambahkan gambar, maksimal 4 gambar</span>
+                </label>
+                <input type="file" id="images" accept="image/*" multiple>
+            </div>
+            <div class="photo-count"><span id="count-display">0/4 gambar dipilih</span></div>
+            <div class="image-preview" id="preview-container"></div>
+
+            <!-- reCAPTCHA -->
+            <div class="g-recaptcha" data-sitekey="YOUR_RECAPTCHA_SITE_KEY" data-action="submit_menfess"></div>
+
+            <button type="submit" id="submit-btn">Kirim ke Base</button>
+            <a id="tweet-link" href="#">Lihat Tweet Kamu</a>
+        </form>
+
+        <!-- Rules sama seperti asli -->
+        <section class="rules">
+            <h2>Rules Base</h2>
+            <ul>
+                <li>Jangan spam atau kirim konten yang melanggar aturan X. Jika kamu membutuhkan perhatian Media, kamu dapat tag atau menghubungi langsung @basemedanxyz @MedanUtaraTimes @SumatraCourant di X maupun di Instagram, atau kamu bisa hubungi melalui email: bantuan@basemedan.xyz</li>
+                <li>Menfess bersifat anonim, tapi hormati privasi orang lain.</li>
+                <li>Tidak boleh mengandung hate speech, kekerasan, atau konten ilegal.</li>
+                <li>Maksimal 4 gambar per menfess, harus relevan.</li>
+                <li>Admin berhak menolak atau menghapus menfess yang tidak sesuai.</li>
+            </ul>
+        </section>
+    </main>
+
+    <!-- Footer sama -->
+    <footer>© 2025 <a href="#">Base Medan</a></footer>
+
+    <script>
+        // Inisialisasi Libraries
+        Promise.all([
+            faceapi.nets.tinyFaceDetector.loadFromUri('/models'), // Download models ke repo GitHub di folder /models (tiny_face_detector_model-weights_manifest.json, etc.)
+            faceapi.nets.faceLandmark68Net.loadFromUri('/models'),
+        ]).then(() => console.log('Face API ready'));
+
+        // Login Logic (OAuth via Worker)
+        const loginModal = document.getElementById('login-modal');
+        const loginBtn = document.getElementById('login-btn');
+        const form = document.getElementById('menfess-form');
+        let userToken = localStorage.getItem('x_user_token'); // Store token post-login
+        let userId = localStorage.getItem('x_user_id');
+
+        if (!userToken) {
+            loginModal.style.display = 'block';
+            loginBtn.href = `https://subdomain.domain.com/login?redirect=${encodeURIComponent(window.location.href)}`; // Redirect ke Worker /login
+        } else {
+            loginModal.style.display = 'none';
+            form.style.display = 'block';
+            document.getElementById('login-status').textContent = 'Logged in as X user.';
+        }
+
+        // Handle redirect post-login (check URL params)
+        const urlParams = new URLSearchParams(window.location.search);
+        if (urlParams.get('token')) {
+            userToken = urlParams.get('token');
+            userId = urlParams.get('user_id');
+            localStorage.setItem('x_user_token', userToken);
+            localStorage.setItem('x_user_id', userId);
+            window.history.replaceState({}, document.title, window.location.pathname);
+            loginModal.style.display = 'none';
+            form.style.display = 'block';
+        }
+
+        // File Handling (sama seperti asli, tambah proses gambar)
+        const fileInput = document.getElementById('images');
+        const previewContainer = document.getElementById('preview-container');
+        const uploadText = document.getElementById('upload-text');
+        const countDisplay = document.getElementById('count-display');
+        const submitBtn = document.getElementById('submit-btn');
+        const privacyToggle = document.getElementById('privacy-toggle');
+        const MAX_FILES = 4;
+        let selectedFiles = []; // {originalFile, processedBlob, previewUrl}
+
+        fileInput.addEventListener('change', async (e) => {
+            let newFiles = Array.from(e.target.files);
+            const slotsLeft = MAX_FILES - selectedFiles.length;
+            if (slotsLeft <= 0 || newFiles.length > slotsLeft) {
+                newFiles = newFiles.slice(0, slotsLeft);
+                if (newFiles.length < e.target.files.length) alert(`Ambil ${slotsLeft} gambar pertama.`);
+            }
+
+            for (let file of newFiles) {
+                const processed = await processImage(file); // Watermark + optional blur
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                    selectedFiles.push({ originalFile: file, processedBlob: processed, previewUrl: ev.target.result });
+                    renderPreviews();
+                    updateUI();
+                };
+                reader.readAsDataURL(processed);
+            }
+            e.target.value = '';
+        });
+
+        async function processImage(file) {
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            const img = new Image();
+            img.src = URL.createObjectURL(file);
+            await new Promise(r => img.onload = r);
+
+            canvas.width = img.width;
+            canvas.height = img.height;
+            ctx.drawImage(img, 0, 0);
+
+            // Watermark: Icon BM di kanan bawah (load icon dari img/bm.png, resize ke 50x50)
+            const watermark = new Image();
+            watermark.src = 'img/bm.png';
+            await new Promise(r => watermark.onload = r);
+            ctx.drawImage(watermark, canvas.width - 60, canvas.height - 60, 50, 50);
+
+            // Jika toggle aktif: Blur wajah & teks
+            if (privacyToggle.checked) {
+                // Blur wajah
+                const detections = await faceapi.detectAllFaces(img).withFaceLandmarks();
+                detections.forEach(d => {
+                    const box = d.detection.box;
+                    ctx.globalAlpha = 0.5; // Blur effect
+                    ctx.fillStyle = 'black';
+                    ctx.fillRect(box.x, box.y, box.width, box.height);
+                });
+
+                // Blur teks (nomor/alamat) via OCR
+                const { data: { text } } = await Tesseract.recognize(img, 'eng+ind');
+                const sensitive = text.match(/\d{10,}|Jl\.?\s\w+|RT\/RW\s\d+/gi) || []; // Regex sederhana untuk nomor/alamat
+                // Untuk simplicity, assume full blur jika ada match (real: gunakan bounding box dari Tesseract)
+                if (sensitive.length > 0) {
+                    ctx.globalAlpha = 0.7;
+                    ctx.fillStyle = 'black';
+                    ctx.fillRect(0, 0, canvas.width, canvas.height * 0.1); // Contoh partial blur; enhance dengan bbox
+                }
+            }
+
+            return new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.8));
+        }
+
+        function renderPreviews() {
+            previewContainer.innerHTML = '';
+            selectedFiles.forEach((item, i) => {
+                const div = document.createElement('div');
+                div.className = 'preview-item';
+                const img = document.createElement('img');
+                img.src = item.previewUrl;
+                const removeBtn = document.createElement('button');
+                removeBtn.className = 'remove-btn';
+                removeBtn.innerHTML = '&times;';
+                removeBtn.onclick = () => { selectedFiles.splice(i, 1); renderPreviews(); updateUI(); };
+                div.append(img, removeBtn);
+                previewContainer.appendChild(div);
+            });
+        }
+
+        function updateUI() {
+            const count = selectedFiles.length;
+            countDisplay.textContent = `\( {count}/ \){MAX_FILES} gambar dipilih`;
+            uploadText.textContent = count >= MAX_FILES ? 'Penuh' : `+ Tambah (${MAX_FILES - count})`;
+            fileInput.disabled = count >= MAX_FILES;
+            submitBtn.disabled = form.querySelector('textarea').value.trim() === '';
+        }
+
+        form.querySelector('textarea').addEventListener('input', updateUI);
+
+        // Submit
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (!userToken) return alert('Login dulu!');
+
+            const text = form.querySelector('textarea').value.trim();
+            const recaptchaToken = await grecaptcha.enterprise.execute('YOUR_RECAPTCHA_SITE_KEY', {action: 'submit_menfess'});
+
+            form.classList.add('loading');
+            const formData = new FormData();
+            formData.append('text', text);
+            formData.append('recaptcha_token', recaptchaToken);
+            formData.append('user_token', userToken);
+            selectedFiles.forEach((item, i) => formData.append(`image${i}`, item.processedBlob, item.originalFile.name));
+
+            try {
+                const res = await fetch('https://subdomain.domain.com/api/submit', { method: 'POST', body: formData });
+                const data = await res.json();
+                if (data.success) {
+                    document.getElementById('tweet-link').href = data.tweet_url;
+                    document.getElementById('tweet-link').style.display = 'block';
+                    alert('Berhasil! Lihat tweet di bawah.');
+                    form.reset();
+                    selectedFiles = [];
+                    renderPreviews();
+                    updateUI();
+                } else {
+                    alert(data.error || 'Gagal kirim.');
+                }
+            } catch (err) {
+                alert('Error: ' + err.message);
+            }
+            form.classList.remove('loading');
+        });
+
+        // Init
+        updateUI();
+    </script>
+
+</body>
+</html>
